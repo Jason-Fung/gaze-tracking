@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Curiosity Modeling System</title>
+    
+    <!-- WebGazer.js for eye tracking -->
+    <script src="https://webgazer.cs.brown.edu/webgazer.js"></script>
+    
+    <style>
+        :root {
+            --bg-primary: #fafafa;
+            --bg-secondary: rgba(255, 255, 255, 0.85);
+            --border-color: rgba(0, 0, 0, 0.1);
+            --text-primary: #1a1a1a;
+            --text-secondary: rgba(0, 0, 0, 0.5);
+            --accent: #1a1a1a;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: "SF Pro Display", -apple-system, "Helvetica Neue", sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            font-size: 14px;
+            line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
+            overflow-x: hidden;
+        }
+
+        /* Status bar */
+        .status-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 10px 24px;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            color: var(--text-secondary);
+            z-index: 100;
+        }
+
+        .status-left {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .app-title {
+            font-size: 14px;
+            font-weight: 400;
+            color: var(--text-primary);
+            letter-spacing: 0.3px;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        .status-dot.active {
+            background: #1a1a1a;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .status-right {
+            display: flex;
+            gap: 16px;
+        }
+
+        .stat {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        /* Main content */
+        .main-content {
+            padding-top: 60px;
+            padding-bottom: 100px;
+            min-height: 100vh;
+        }
+
+        /* Chat container */
+        .chat-container {
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* Messages */
+        .message {
+            padding: 20px 24px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+
+        .message.user {
+            margin-left: 60px;
+            background: rgba(0, 0, 0, 0.02);
+        }
+
+        .message.assistant {
+            margin-right: 60px;
+        }
+
+        .message-role {
+            font-size: 10px;
+            font-weight: 500;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            margin-bottom: 10px;
+        }
+
+        .message-content {
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        /* Words wrapped for gaze tracking */
+        .word {
+            display: inline;
+            padding: 2px 0;
+            transition: background-color 0.2s ease;
+            cursor: default;
+        }
+
+        .word:hover {
+            background-color: rgba(0, 0, 0, 0.05);
+        }
+
+        .word.gazed {
+            background-color: rgba(0, 0, 0, 0.08);
+        }
+
+        .word.fixated {
+            background-color: rgba(0, 0, 0, 0.15);
+        }
+
+        /* Input area */
+        .input-container {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 16px 24px 24px;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 1px solid var(--border-color);
+        }
+
+        .input-wrapper {
+            max-width: 720px;
+            margin: 0 auto;
+            display: flex;
+            gap: 12px;
+        }
+
+        #chat-input {
+            flex: 1;
+            padding: 14px 18px;
+            font-size: 14px;
+            font-family: inherit;
+            border: 1px solid var(--border-color);
+            background: #ffffff;
+            color: var(--text-primary);
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        #chat-input:focus {
+            border-color: rgba(0, 0, 0, 0.3);
+        }
+
+        #chat-input::placeholder {
+            color: var(--text-secondary);
+        }
+
+        button {
+            padding: 14px 28px;
+            font-size: 13px;
+            font-weight: 400;
+            font-family: inherit;
+            background: var(--accent);
+            color: #ffffff;
+            border: none;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background: #333333;
+        }
+
+        button:active {
+            background: #000000;
+        }
+
+        button.secondary {
+            background: transparent;
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+
+        button.secondary:hover {
+            background: rgba(0, 0, 0, 0.05);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Gaze indicator */
+        #gaze-indicator {
+            position: fixed;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(0, 0, 0, 0.25);
+            border: 2px solid rgba(255, 255, 255, 0.9);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            transition: left 0.08s ease-out, top 0.08s ease-out;
+            z-index: 9999;
+            display: none;
+        }
+
+        #gaze-indicator.active {
+            display: block;
+        }
+
+        /* Calibration overlay */
+        #calibration-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(250, 250, 250, 0.98);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+        }
+
+        #calibration-overlay.active {
+            display: flex;
+        }
+
+        .calibration-title {
+            font-size: 24px;
+            font-weight: 300;
+            margin-bottom: 12px;
+        }
+
+        .calibration-subtitle {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 40px;
+        }
+
+        .calibration-grid {
+            position: relative;
+            width: 80vw;
+            height: 60vh;
+        }
+
+        .calibration-point {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #1a1a1a;
+            position: absolute;
+            transform: translate(-50%, -50%);
+            cursor: pointer;
+            transition: transform 0.2s, opacity 0.3s, box-shadow 0.2s;
+        }
+
+        .calibration-point:hover {
+            transform: translate(-50%, -50%) scale(1.3);
+            box-shadow: 0 0 0 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .calibration-point.active {
+            animation: calibrate-pulse 1s infinite;
+        }
+
+        .calibration-point.completed {
+            opacity: 0.2;
+            pointer-events: none;
+        }
+
+        @keyframes calibrate-pulse {
+            0%, 100% { transform: translate(-50%, -50%) scale(1); }
+            50% { transform: translate(-50%, -50%) scale(1.2); }
+        }
+
+        .calibration-progress {
+            position: absolute;
+            bottom: 20px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        /* Loading indicator */
+        .loading {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--text-secondary);
+        }
+
+        .loading-dots {
+            display: flex;
+            gap: 4px;
+        }
+
+        .loading-dots span {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: var(--text-secondary);
+            animation: loading 1.4s infinite ease-in-out both;
+        }
+
+        .loading-dots span:nth-child(1) { animation-delay: -0.32s; }
+        .loading-dots span:nth-child(2) { animation-delay: -0.16s; }
+
+        @keyframes loading {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1); }
+        }
+
+        /* WebGazer video preview (hidden but needed for processing) */
+        #webgazerVideoContainer {
+            position: fixed !important;
+            top: 10px !important;
+            right: 10px !important;
+            width: 120px !important;
+            height: 90px !important;
+            z-index: 9990 !important;
+            border: 1px solid var(--border-color) !important;
+            border-radius: 4px !important;
+            overflow: hidden !important;
+            opacity: 0.8;
+        }
+
+        #webgazerVideoFeed {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+        }
+
+        #webgazerFaceOverlay, #webgazerFaceFeedbackBox {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <!-- Status Bar -->
+    <div class="status-bar">
+        <div class="status-left">
+            <span class="app-title">Curiosity</span>
+            <div class="status-indicator">
+                <span class="status-dot" id="tracking-dot"></span>
+                <span id="tracking-status">Tracking inactive</span>
+            </div>
+        </div>
+        <div class="status-right">
+            <div class="stat">
+                <span id="gaze-count">0</span>
+                <span>fixations</span>
+            </div>
+            <div class="stat">
+                <span id="fps-display">--</span>
+                <span>fps</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <div class="chat-container" id="chat-container">
+            <!-- Messages will be inserted here -->
+            <div class="message assistant">
+                <div class="message-role">Assistant</div>
+                <div class="message-content" id="welcome-message">
+                    <span class="word">Welcome</span> <span class="word">to</span> <span class="word">the</span> 
+                    <span class="word">Curiosity</span> <span class="word">Modeling</span> <span class="word">System.</span>
+                    <br><br>
+                    <span class="word">This</span> <span class="word">system</span> <span class="word">tracks</span> 
+                    <span class="word">your</span> <span class="word">eye</span> <span class="word">movements</span> 
+                    <span class="word">while</span> <span class="word">you</span> <span class="word">read,</span> 
+                    <span class="word">helping</span> <span class="word">to</span> <span class="word">understand</span> 
+                    <span class="word">patterns</span> <span class="word">of</span> <span class="word">curiosity.</span>
+                    <br><br>
+                    <span class="word">Click</span> <span class="word">"Start</span> <span class="word">Tracking"</span> 
+                    <span class="word">to</span> <span class="word">begin</span> <span class="word">calibration.</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Input Area -->
+    <div class="input-container">
+        <div class="input-wrapper">
+            <input type="text" id="chat-input" placeholder="Ask something..." disabled>
+            <button id="send-btn" disabled>Send</button>
+            <button id="calibrate-btn" class="secondary">Start Tracking</button>
+        </div>
+    </div>
+
+    <!-- Gaze Indicator -->
+    <div id="gaze-indicator"></div>
+
+    <!-- Calibration Overlay -->
+    <div id="calibration-overlay">
+        <div class="calibration-title">Calibration</div>
+        <div class="calibration-subtitle">Click on each point while looking at it</div>
+        <div class="calibration-grid" id="calibration-grid">
+            <!-- Calibration points will be added dynamically -->
+        </div>
+        <div class="calibration-progress" id="calibration-progress">0 / 9 points</div>
+    </div>
+
+    <script>
+        // ============================================
+        // Curiosity Modeling System - Frontend
+        // ============================================
+
+        // State
+        const state = {
+            isTracking: false,
+            isCalibrating: false,
+            calibrationPoints: 9,
+            calibrationCompleted: 0,
+            gazeData: [],
+            fixationCount: 0,
+            lastFrameTime: 0,
+            fps: 0
+        };
+
+        // DOM Elements
+        const elements = {
+            trackingDot: document.getElementById('tracking-dot'),
+            trackingStatus: document.getElementById('tracking-status'),
+            gazeIndicator: document.getElementById('gaze-indicator'),
+            calibrateBtn: document.getElementById('calibrate-btn'),
+            calibrationOverlay: document.getElementById('calibration-overlay'),
+            calibrationGrid: document.getElementById('calibration-grid'),
+            calibrationProgress: document.getElementById('calibration-progress'),
+            chatContainer: document.getElementById('chat-container'),
+            chatInput: document.getElementById('chat-input'),
+            sendBtn: document.getElementById('send-btn'),
+            gazeCount: document.getElementById('gaze-count'),
+            fpsDisplay: document.getElementById('fps-display')
+        };
+
+        // ============================================
+        // WebGazer Integration
+        // ============================================
+
+        async function initWebGazer() {
+            try {
+                // Configure WebGazer
+                webgazer.setRegression('ridge')
+                    .setTracker('TFFacemesh')
+                    .setGazeListener(handleGaze)
+                    .showPredictionPoints(false);
+
+                // Start WebGazer (will request camera permission)
+                await webgazer.begin();
+                
+                console.log('WebGazer initialized');
+                return true;
+            } catch (error) {
+                console.error('Failed to initialize WebGazer:', error);
+                alert('Camera access is required for eye tracking. Please allow camera access and refresh.');
+                return false;
+            }
+        }
+
+        function handleGaze(data, clock) {
+            if (!data || !state.isTracking) return;
+
+            const x = data.x;
+            const y = data.y;
+
+            // Update gaze indicator position
+            elements.gazeIndicator.style.left = x + 'px';
+            elements.gazeIndicator.style.top = y + 'px';
+
+            // Calculate FPS
+            const now = performance.now();
+            if (state.lastFrameTime) {
+                const delta = now - state.lastFrameTime;
+                state.fps = Math.round(1000 / delta);
+                elements.fpsDisplay.textContent = state.fps;
+            }
+            state.lastFrameTime = now;
+
+            // Store gaze data
+            const gazeEvent = {
+                timestamp: new Date().toISOString(),
+                x: x,
+                y: y,
+                confidence: 1.0  // WebGazer doesn't expose confidence directly
+            };
+            state.gazeData.push(gazeEvent);
+
+            // Find word under gaze
+            const wordUnderGaze = findWordAtPosition(x, y);
+            if (wordUnderGaze) {
+                gazeEvent.word = wordUnderGaze.textContent;
+                highlightWord(wordUnderGaze);
+            }
+
+            // Send to Python backend via Qt WebChannel (if available)
+            if (window.pyBridge) {
+                window.pyBridge.onGazeEvent(JSON.stringify(gazeEvent));
+            }
+        }
+
+        function findWordAtPosition(x, y) {
+            const words = document.querySelectorAll('.word');
+            for (const word of words) {
+                const rect = word.getBoundingClientRect();
+                if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                    return word;
+                }
+            }
+            return null;
+        }
+
+        function highlightWord(wordElement) {
+            // Remove previous highlights after a delay
+            wordElement.classList.add('gazed');
+            state.fixationCount++;
+            elements.gazeCount.textContent = state.fixationCount;
+
+            setTimeout(() => {
+                wordElement.classList.remove('gazed');
+            }, 300);
+        }
+
+        // ============================================
+        // Calibration
+        // ============================================
+
+        function startCalibration() {
+            state.isCalibrating = true;
+            state.calibrationCompleted = 0;
+            elements.calibrationOverlay.classList.add('active');
+            
+            // Create calibration points (3x3 grid)
+            elements.calibrationGrid.innerHTML = '';
+            const positions = [
+                [10, 10], [50, 10], [90, 10],
+                [10, 50], [50, 50], [90, 50],
+                [10, 90], [50, 90], [90, 90]
+            ];
+
+            positions.forEach((pos, index) => {
+                const point = document.createElement('div');
+                point.className = 'calibration-point';
+                point.style.left = pos[0] + '%';
+                point.style.top = pos[1] + '%';
+                point.dataset.index = index;
+                point.addEventListener('click', handleCalibrationClick);
+                elements.calibrationGrid.appendChild(point);
+            });
+
+            updateCalibrationProgress();
+        }
+
+        function handleCalibrationClick(event) {
+            const point = event.target;
+            if (point.classList.contains('completed')) return;
+
+            // Record calibration data
+            webgazer.recordScreenPosition(
+                event.clientX,
+                event.clientY,
+                'click'
+            );
+
+            // Mark as completed
+            point.classList.add('completed');
+            state.calibrationCompleted++;
+            updateCalibrationProgress();
+
+            // Check if calibration is complete
+            if (state.calibrationCompleted >= state.calibrationPoints) {
+                setTimeout(finishCalibration, 500);
+            }
+        }
+
+        function updateCalibrationProgress() {
+            elements.calibrationProgress.textContent = 
+                `${state.calibrationCompleted} / ${state.calibrationPoints} points`;
+        }
+
+        function finishCalibration() {
+            state.isCalibrating = false;
+            elements.calibrationOverlay.classList.remove('active');
+            startTracking();
+        }
+
+        // ============================================
+        // Tracking Control
+        // ============================================
+
+        function startTracking() {
+            state.isTracking = true;
+            elements.trackingDot.classList.add('active');
+            elements.trackingStatus.textContent = 'Tracking active';
+            elements.gazeIndicator.classList.add('active');
+            elements.calibrateBtn.textContent = 'Recalibrate';
+            
+            // Enable chat
+            elements.chatInput.disabled = false;
+            elements.sendBtn.disabled = false;
+            elements.chatInput.focus();
+
+            // Notify Python backend
+            if (window.pyBridge) {
+                window.pyBridge.onTrackingStarted();
+            }
+        }
+
+        function stopTracking() {
+            state.isTracking = false;
+            elements.trackingDot.classList.remove('active');
+            elements.trackingStatus.textContent = 'Tracking paused';
+            elements.gazeIndicator.classList.remove('active');
+        }
+
+        // ============================================
+        // Chat Interface
+        // ============================================
+
+        function addMessage(role, content) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${role}`;
+            
+            const roleDiv = document.createElement('div');
+            roleDiv.className = 'message-role';
+            roleDiv.textContent = role === 'user' ? 'You' : 'Assistant';
+            
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'message-content';
+            
+            // Wrap words in spans for gaze tracking
+            const words = content.split(/(\s+)/);
+            words.forEach(word => {
+                if (word.trim()) {
+                    const span = document.createElement('span');
+                    span.className = 'word';
+                    span.textContent = word;
+                    contentDiv.appendChild(span);
+                } else {
+                    contentDiv.appendChild(document.createTextNode(word));
+                }
+            });
+            
+            messageDiv.appendChild(roleDiv);
+            messageDiv.appendChild(contentDiv);
+            elements.chatContainer.appendChild(messageDiv);
+            
+            // Scroll to bottom
+            messageDiv.scrollIntoView({ behavior: 'smooth' });
+
+            // Update content mapping
+            updateContentMapping();
+        }
+
+        function addLoadingMessage() {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message assistant';
+            messageDiv.id = 'loading-message';
+            messageDiv.innerHTML = `
+                <div class="message-role">Assistant</div>
+                <div class="message-content">
+                    <div class="loading">
+                        <div class="loading-dots">
+                            <span></span><span></span><span></span>
+                        </div>
+                        Thinking...
+                    </div>
+                </div>
+            `;
+            elements.chatContainer.appendChild(messageDiv);
+            messageDiv.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function removeLoadingMessage() {
+            const loading = document.getElementById('loading-message');
+            if (loading) loading.remove();
+        }
+
+        async function sendMessage() {
+            const input = elements.chatInput.value.trim();
+            if (!input) return;
+
+            // Add user message
+            addMessage('user', input);
+            elements.chatInput.value = '';
+            
+            // Show loading
+            addLoadingMessage();
+            elements.sendBtn.disabled = true;
+
+            // Send to Python backend
+            if (window.pyBridge) {
+                window.pyBridge.onUserMessage(input);
+            } else {
+                // Demo mode - simulate response
+                setTimeout(() => {
+                    removeLoadingMessage();
+                    addMessage('assistant', 
+                        `This is a demo response. The LLM backend is not connected. ` +
+                        `In the full system, this would be a response from Llama 3.2 with attention weights extracted.`
+                    );
+                    elements.sendBtn.disabled = false;
+                }, 1500);
+            }
+        }
+
+        // Called from Python to display LLM response
+        function displayResponse(response) {
+            removeLoadingMessage();
+            addMessage('assistant', response);
+            elements.sendBtn.disabled = false;
+        }
+
+        // ============================================
+        // Content Mapping
+        // ============================================
+
+        function updateContentMapping() {
+            const contentMapping = {
+                timestamp: new Date().toISOString(),
+                text_elements: []
+            };
+
+            document.querySelectorAll('.word').forEach((word, index) => {
+                const rect = word.getBoundingClientRect();
+                contentMapping.text_elements.push({
+                    text: word.textContent,
+                    x: Math.round(rect.left),
+                    y: Math.round(rect.top),
+                    width: Math.round(rect.width),
+                    height: Math.round(rect.height),
+                    element_type: 'word',
+                    index: index
+                });
+            });
+
+            // Send to Python backend
+            if (window.pyBridge) {
+                window.pyBridge.onContentMapping(JSON.stringify(contentMapping));
+            }
+
+            return contentMapping;
+        }
+
+        // ============================================
+        // Event Listeners
+        // ============================================
+
+        elements.calibrateBtn.addEventListener('click', async () => {
+            if (!webgazer.isReady()) {
+                const initialized = await initWebGazer();
+                if (!initialized) return;
+            }
+            startCalibration();
+        });
+
+        elements.sendBtn.addEventListener('click', sendMessage);
+
+        elements.chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        // Handle resize - update content mapping
+        window.addEventListener('resize', () => {
+            if (state.isTracking) {
+                updateContentMapping();
+            }
+        });
+
+        // ============================================
+        // Qt WebChannel Bridge (for PyQt6 integration)
+        // ============================================
+
+        // This will be set up by PyQt6 when embedded in QWebEngineView
+        window.pyBridge = null;
+
+        function setupPyBridge(bridge) {
+            window.pyBridge = bridge;
+            console.log('Python bridge connected');
+        }
+
+        // ============================================
+        // Initialize
+        // ============================================
+
+        console.log('Curiosity Modeling System initialized');
+        console.log('Click "Start Tracking" to begin');
+    </script>
+</body>
+</html>

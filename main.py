@@ -1,138 +1,130 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+"""
+Curiosity Modeling System - Main Entry Point
+Phase 1: Proof of Concept
 
-# Form implementation generated from reading ui file 'mainwindow.ui'
-#
-# Created by: PyQt5 UI code generator 5.12.3
-#
-# WARNING! All changes made in this file will be lost!
+Dual-Stream Attention Alignment: Modeling Human Curiosity
+through Gaze and LLM Interaction
 
-import cv2
-import numpy as np 
-from PyQt5 import QtCore, QtGui, QtWidgets, uic
-from PyQt5.QtGui import QPixmap, QImage
-from mainwindow import *
-from processing_functions import *
+This system captures and models human curiosity by combining:
+- Eye-tracking data (biological attention)
+- LLM interactions (semantic engagement)
+- Attention weight analysis (machine attention)
 
-class capture(Ui_MainWindow):
-    def __init__(self):
-        super(capture,self).__init__() # parent constructor
-        # uic.loadUi('mainwindow.ui',self)
+Usage:
+    python main.py [--no-llm] [--debug]
 
-    def setupUi(self, MainWindow):
-        Ui_MainWindow.setupUi(self,MainWindow)
-        self.CameraButton.clicked.connect(self.onClicked)
-        self.StopViewButton.clicked.connect(self.offClicked)
-        self.ThresholdSlider.valueChanged.connect(self.handleSliderValueChange)
-        self.ThresholdValue.valueChanged.connect(self.handleBoxValueChange)
+Options:
+    --no-llm    Run without loading the LLM (demo mode)
+    --debug     Enable debug logging
+"""
 
-    def handleSliderValueChange(self, value):
-        # function is to connect with box value 
-        self.ThresholdValue.setValue(value)
+import sys
+import logging
+import argparse
+from pathlib import Path
 
-    def handleBoxValueChange(self, value):
-        # function is to connect with slider 
-        self.ThresholdSlider.setValue(value)
-
-    def calibrateAdaThresh(self, value):
-        # work on adaptive thresholding
-        return None
-
-    # def showEyes()
-
-    def onClicked(self):
-        # function onClicked() starts video streaming
-
-        detector, face_cascade, eye_cascade = init_settings()
-
-        _translate = QtCore.QCoreApplication.translate
-        self.CameraLabel.setTitle(_translate("MainWindow","Active"))
-        print("Webcam has connected")
-        # start capturing video
-        cap = cv2.VideoCapture(0)
-        self.cap = cap
-        while(cap.isOpened()):
-            # capture frame-by-frame
-            ret, frame = cap.read()
-            frame = cv2.flip(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB),1) # flip horizontally
-
-                # eye_h, eye_w, eye_c = eye.shape # h = height, w = width, c = channel
-                # left_eye, right_eye = eyes
-                # bytesPerLine_eye = 3 * width
+# Add project root to path
+PROJECT_ROOT = Path(__file__).parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
 
-            if ret == True:
-                face = detect_faces(frame, face_cascade)
-                if face is not None: # check for face
-
-                    left_eye, right_eye, coords = detect_eyes(face, eye_cascade)
-
-                    # Use threshold for both eyes. IN THE FUTURE IMPLEMENT INDIVIDUAL THRESHOLD
-                    # FOR EACH EYE
-                    threshold = self.ThresholdSlider.value()
-                    self.threshold = threshold
-
-                    # show rectangular window around eye  
-
-                    # cv2.rectangle(face,(le_x, le_y),(le_x+le_w,le_y+le_h),(0,225,255),2) # left eye
-                    # cv2.rectangle(face,(le_x, le_y),(le_x+le_w,le_y+le_h),(0,225,255),2) # right eye
-
-                    if left_eye is not None: # check for a left eye
-                        if self.leftCheckBox.isChecked():
-                            _, keypoints = blob_process(left_eye, self.threshold, detector)
-                            left_eye = draw_blobs(left_eye, keypoints)
-
-                        # ensure that image is compatible to display left eye in right window
-                        left_eye = np.require(left_eye, np.uint8, 'C')
-                        # left_eye = draw_blobs(left_eye, keypoints)
-                        self.display_eye_image(left_eye, 'left')
-
-                    if right_eye is not None: # check for a right eye
-                        if self.rightCheckBox.isChecked():
-                            _, keypoints = blob_process(right_eye, self.threshold, detector)
-                            right_eye = draw_blobs(right_eye, keypoints)
-
-                        # ensure that image is compatible to display right eye in right window
-                        right_eye = np.require(right_eye, np.uint8, 'C')
-                        # right_eye = draw_blobs(right_eye, keypoints)
-                        self.display_eye_image(right_eye, 'right')
-                            
-                # Put capturing frame into QLabel in Qt 
-                height, width, channel = frame.shape
-                bytesPerLine = 3 * width
-                qImg = QImage(frame, width, height, bytesPerLine, QImage.Format_RGB888)
-                self.CameraWindow.setPixmap(QPixmap.fromImage(qImg))
-                cv2.waitKey()
+def setup_logging(debug: bool = False):
+    """Configure logging for the application.
+    
+    Args:
+        debug: Enable debug level logging
+    """
+    level = logging.DEBUG if debug else logging.INFO
+    
+    logging.basicConfig(
+        level=level,
+        format='%(asctime)s | %(levelname)-8s | %(name)s | %(message)s',
+        datefmt='%H:%M:%S'
+    )
+    
+    # Reduce noise from some libraries
+    logging.getLogger('urllib3').setLevel(logging.WARNING)
+    logging.getLogger('transformers').setLevel(logging.WARNING)
 
 
-    def offClicked(self):
-        # function offClicked() stops video streaming
-        _translate = QtCore.QCoreApplication.translate
-        self.CameraLabel.setTitle(_translate("MainWindow","Not Active"))
-        self.cap.release()
+def parse_args():
+    """Parse command line arguments."""
+    parser = argparse.ArgumentParser(
+        description='Curiosity Modeling System - Eye Tracking + LLM Attention'
+    )
+    parser.add_argument(
+        '--no-llm',
+        action='store_true',
+        help='Run without loading the LLM (demo mode)'
+    )
+    parser.add_argument(
+        '--debug',
+        action='store_true',
+        help='Enable debug logging'
+    )
+    parser.add_argument(
+        '--model',
+        type=str,
+        default=None,
+        help='Override the LLM model name'
+    )
+    
+    return parser.parse_args()
 
-    def display_eye_image(self, img, window):
-        # function eye_image() displays captured eyes onto QT Gui interface
 
-        qformat = QImage.Format_Indexed8
-        if len(img.shape) == 3:
-            if img.shape[2] == 4: # for RGBA
-                qformat = QImage.Format_RGBA8888
-            else: # for RGB
-                qformat = QImage.Format_RGB888
-        
-        output_img = QImage(img, img.shape[0], img.shape[1], img.strides[0], qformat)
-        if window == 'left':
-            self.LeftEyeWindow.setPixmap(QPixmap.fromImage(output_img))
-            self.LeftEyeWindow.setScaledContents(True)
-        if window == 'right':
-            self.RightEyeWindow.setPixmap(QPixmap.fromImage(output_img))
-            self.RightEyeWindow.setScaledContents(True)
+def main():
+    """Main entry point."""
+    args = parse_args()
+    
+    # Set up logging
+    setup_logging(debug=args.debug)
+    logger = logging.getLogger(__name__)
+    
+    logger.info("=" * 60)
+    logger.info("  Curiosity Modeling System")
+    logger.info("  Phase 1: Proof of Concept")
+    logger.info("=" * 60)
+    
+    # Import Qt components
+    try:
+        from PyQt6.QtWidgets import QApplication
+    except ImportError:
+        logger.error("PyQt6 not installed. Run: pip install PyQt6")
+        sys.exit(1)
+    
+    # Create Qt application
+    app = QApplication(sys.argv)
+    app.setApplicationName("Curiosity")
+    app.setOrganizationName("CuriosityLab")
+    
+    # Update config if model specified
+    if args.model:
+        from config import update_config, LLMConfig
+        update_config(llm=LLMConfig(model_name=args.model))
+        logger.info(f"Using model: {args.model}")
+    
+    # Create main window
+    from ui.main_window import MainWindow
+    window = MainWindow()
+    
+    # Load LLM unless --no-llm flag
+    if not args.no_llm:
+        logger.info("Loading LLM in background...")
+        window.load_llm()
+    else:
+        logger.info("Running in demo mode (no LLM)")
+    
+    # Show window
+    window.show()
+    
+    logger.info("Application started")
+    logger.info("Click 'Start Tracking' in the UI to begin eye tracking calibration")
+    
+    # Run event loop
+    sys.exit(app.exec())
+
 
 if __name__ == "__main__":
-    import sys
-    app = QtWidgets.QApplication(sys.argv)
-    MainWindow = QtWidgets.QMainWindow()
-    ui = capture()
-    ui.setupUi(MainWindow)
-    MainWindow.show()
-    sys.exit(app.exec_())
+    main()
